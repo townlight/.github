@@ -4,6 +4,10 @@ All notable changes to the CivicSuite organization profile and public landing pa
 
 ## [Unreleased]
 
+### Changed
+
+- License: versions already released keep the license they shipped with (AGPL-3.0-only); new versions are Apache-2.0 for code and CC BY 4.0 for documents.
+
 ### Removed
 
 - The `site/` landing page, its contract tests and the Pages workflow (October 23, 2026). The organization front door now lives at <https://townlight.github.io/> in `townlight/townlight.github.io`; this repository is the profile and routing docs only.

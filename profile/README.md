@@ -53,4 +53,4 @@ The parked repositories are [311](https://github.com/townlight/311), [comms](htt
 
 [Open Hall brand package and usage guide](https://townlight.github.io/brand/) · [Townlight website](https://townlight.github.io/)
 
-License: AGPL-3.0-only.
+License: Code: Apache-2.0 · Documents: CC BY 4.0.
