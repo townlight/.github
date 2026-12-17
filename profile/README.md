@@ -15,11 +15,11 @@ A fresh installation of this signed installer passed hosted Windows acceptance. 
 
 ## Install
 
-Download and run the signed MSI, then complete first-run setup. Before an upgrade, back up city data and settings and close Townlight. Check the MSI's SHA-256 against the published checksums.
+Fresh install: download and run the signed MSI, then complete first-run setup. Check the MSI's SHA-256 against the published checksums. Upgrade: back up city data and settings, close Townlight, run the MSI, and reopen with the same Windows account and Townlight profile. Preserve `%LOCALAPPDATA%\CivicSuite` for compatibility. Station is bundled and set up during first run; a physical camera needs a signed-in Windows session.
 
 ## Suite
 
-22 modules on a shared Core. Inspections is a preview; the rest are public beta. Module status for this release is in the [Windows 1.12.0.1 module inventory](https://townlight.github.io/versions.html#candidate-1.12.0.1).
+22 modules on a shared Core. Inspections is a preview; the rest are public beta. 311, Communications and Parks were added in 1.10.0.1, and Utilities, Library and Elections in 1.11.0.1. See [versions and release notes](https://townlight.github.io/versions.html#candidate-1.12.0.1).
 
 | Module | Manual | Source |
 |---|---|---|
@@ -55,7 +55,12 @@ CivicCast is a separate product.
 
 ## Earlier releases
 
-Every earlier Windows release, with its acceptance record, is on the [releases page](https://github.com/townlight/townlight/releases).
+Historical attribution only; these links are not current operating guidance.
+
+- Windows 1.11.0.1: [release](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.11.0.1) · [acceptance](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.11.0.1/ACCEPTANCE-Windows-1.11.0.1.md).
+- Windows 1.10.0.1: [release](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.10.0.1) · [acceptance](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.10.0.1/ACCEPTANCE-Windows-1.10.0.1.md).
+- Windows 1.9.3.2: [release](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.9.3.2) · [acceptance](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.9.3.2/ACCEPTANCE-Windows-1.9.3.2.md).
+- All earlier releases: [releases page](https://github.com/townlight/townlight/releases).
 
 [Open Hall brand package and usage guide](https://townlight.github.io/brand/) · [Townlight website](https://townlight.github.io/) · [Security policy](https://github.com/townlight/.github/blob/main/SECURITY.md)
 

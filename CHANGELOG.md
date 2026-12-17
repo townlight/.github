@@ -6,6 +6,8 @@ All notable changes to the CivicSuite organization profile and public landing pa
 
 ### Changed
 
+- Organization profile: current release Windows 1.12.0.1, 22 modules on Core, and the parked list (Courts, HR, Legal, Safety) brought up to date (December 16, 2026).
+
 - License: versions already released keep the license they shipped with (AGPL-3.0-only); new versions are Apache-2.0 for code and CC BY 4.0 for documents.
 
 ### Removed
