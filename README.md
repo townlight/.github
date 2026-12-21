@@ -11,7 +11,7 @@ Townlight for Windows 1.13.0.1 is the current signed public beta, published 2026
 
 ## Install and upgrade
 
-Fresh install: download and run the signed MSI, then complete first-run setup. Back up and verify city data before an upgrade. Tested direct upgrades to 1.13.0.1 are from 1.10.0.1 and 1.12.0.1; an upgrade from 1.11.0.1 was not checked. Close Townlight, run the MSI, and reopen with the same Windows account and Townlight profile. Preserve `%LOCALAPPDATA%\CivicSuite` for compatibility. Configure the city portal and SMTP separately. Station is bundled and provisioned during first-run; a physical camera requires a signed-in Windows session. Station needs a fast PC: it records 1080p at 30 frames per second on the processor only (no graphics-card encoder). Make a test recording of a few minutes before relying on it.
+Fresh install: download and run the signed MSI, then complete first-run setup. Back up and verify city data before an upgrade. Townlight for Windows 1.13.0.1 was tested on the exact signed installer: a fresh installation and upgrades from 1.10.0.1, 1.11.0.1 and 1.12.0.1 passed, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data. Close Townlight, run the MSI, and reopen with the same Windows account and Townlight profile. Preserve `%LOCALAPPDATA%\CivicSuite` for compatibility. Configure the city portal and SMTP separately. Station is bundled and provisioned during first-run; a physical camera requires a signed-in Windows session. Station needs a fast PC: it records 1080p at 30 frames per second on the processor only (no graphics-card encoder). Make a test recording of a few minutes before relying on it.
 
 ## Suite
 
