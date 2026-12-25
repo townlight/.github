@@ -48,14 +48,17 @@ export function decide({ pr, checks, runs = [], commitAuthors, required, dispatc
   const wanted = new Set([...required, ...done.filter((c) => NOT_RUN.has(c.conclusion)).map((c) => c.name)]);
   const missing = [...wanted].filter((name) => !live.some((c) => c.name === name && (ours(c) || !required.includes(name)))).sort();
   const tested = live.some((c) => ours(c) && required.includes(c.name) && c.conclusion === "success");
+  const old = pr.mergeable_state === "behind" || (behind && pr.mergeable_state !== "dirty");
   if (missing.length || !tested) {
+    // An old branch can lack a test that main has now. Bring it up to date first.
+    if (old) return { action: "update", reason: "the branch is behind" };
     if (!dispatched) return { action: "test", reason: "a required test did not run" };
     return { action: "alert", reason: "untested", names: missing.length ? missing : required };
   }
   if (pr.mergeable_state === "dirty" && commitAuthors.includes("github-actions[bot]")) {
     return { action: "alert", reason: "conflict", names: [pr.head?.ref ?? "conflict"] };
   }
-  if (pr.mergeable_state === "behind" || (behind && pr.mergeable_state !== "dirty")) return { action: "update", reason: "the branch is behind" };
+  if (old) return { action: "update", reason: "the branch is behind" };
   if (["clean", "unstable", "has_hooks"].includes(pr.mergeable_state)) return { action: "merge", reason: "all tests are green" };
   // GitHub does not count tests that this program started. So it reports the ones that passed.
   if (pr.mergeable_state === "blocked" && dispatched) {
@@ -74,7 +77,7 @@ const EXPLAIN = {
   conflict: "The update conflicts with the main branch. Write this comment on the pull request: @dependabot recreate",
   stuck: "The update cannot be merged, and nothing repaired it within a day.",
   blocked: "All tests are green, but GitHub still blocks the merge.",
-  refused: "All tests are green, but GitHub refused the merge or the branch update.",
+  refused: "GitHub refused a step: the start of the tests, the branch update or the merge. The update was NOT merged.",
 };
 
 export function alertText({ owner, pr, reason, names, runUrl }) {
