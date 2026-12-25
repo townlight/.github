@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decide, run } from "./keeper.mjs";
+import { decide, madeBy, run } from "./keeper.mjs";
 
 const now = Date.parse("2026-01-02T00:00:00Z");
-const ok = (name, conclusion = "success") => ({ name, status: "completed", conclusion });
+const ok = (name, conclusion = "success") => ({ name, status: "completed", conclusion, app: { id: 15368 } });
+const untouched = (login) => ({ author: { login }, committer: { login: "web-flow" }, commit: { verification: { verified: true } } });
 const base = {
   pr: { mergeable_state: "clean", updated_at: "2026-01-01T23:00:00Z" },
   checks: [ok("verify"), ok("CodeQL")],
@@ -58,13 +59,33 @@ test("a conflict after our own update is reported at once", () => {
 test("updates an old branch also where GitHub does not ask for it", () => {
   assert.equal(act({ behind: true }), "update");
 });
+test("reports its own green tests one time, then alerts", () => {
+  const blocked = { pr: { ...base.pr, mergeable_state: "blocked" } };
+  assert.equal(act(blocked), "wait");
+  assert.equal(act({ ...blocked, dispatched: true }), "report");
+  assert.equal(act({ ...blocked, dispatched: true, reported: true }), "alert");
+  assert.equal(act({ ...blocked, dispatched: true, checks: [ok("verify", "failure")] }), "alert");
+  assert.equal(act({ ...blocked, dispatched: true, commitAuthors: ["someone"] }), "person");
+});
+test("a check from another app never counts as our test", () => {
+  const foreign = { ...ok("verify"), app: { id: 1 } };
+  assert.equal(act({ checks: [foreign] }), "test");
+  assert.equal(act({ checks: [foreign, ok("other")], dispatched: true }), "alert");
+  assert.equal(act({ checks: [ok("verify"), { ...ok("scan", "failure"), app: { id: 1 } }] }), "alert");
+});
+test("a commit that a person amended counts as changed by hand", () => {
+  assert.equal(madeBy(untouched("dependabot[bot]")), "dependabot[bot]");
+  assert.equal(madeBy({ ...untouched("dependabot[bot]"), committer: { login: "someone" } }), "changed by hand");
+  assert.equal(madeBy({ ...untouched("dependabot[bot]"), commit: { verification: { verified: false } } }), "changed by hand");
+  assert.equal(act({ commitAuthors: ["changed by hand"] }), "person");
+});
 test("behind, conflict and stuck", () => {
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "behind" } }), "update");
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "dirty" } }), "wait");
   assert.equal(act({ pr: { mergeable_state: "dirty", updated_at: "2025-12-30T00:00:00Z" } }), "alert");
 });
 
-function fake({ prs, checks = {}, issues = [], fail = {}, runs = {} }) {
+function fake({ prs, checks = {}, issues = [], fail = {}, runs = {}, statuses = [] }) {
   const calls = [];
   const call = async (method, path, body) => {
     calls.push([method, path, body]);
@@ -79,7 +100,8 @@ function fake({ prs, checks = {}, issues = [], fail = {}, runs = {} }) {
     if (path.startsWith("/pulls?")) return structuredClone(prs.filter((p) => p.state === "open"));
     if (path.startsWith("/issues?")) return issues;
     if (path.includes("/check-runs")) return pick({ check_runs: checks[path.split("/")[2]] ?? [] });
-    if (path.endsWith("/commits")) return [{ author: { login: "dependabot[bot]" } }];
+    if (path.endsWith("/statuses")) return statuses;
+    if (path.endsWith("/commits")) return [untouched("dependabot[bot]")];
     return pick({ workflow_runs: runs[/head_sha=(\w+)/.exec(path)?.[1]] ?? [] });
   };
   const go = (extra) => run({ maxMinutes: 0, api: { call, all }, repo: "o/r", owner: "boss", required: ["verify"], dispatch: ["verify.yml"], runUrl: "u", log: () => {}, sleep: async () => {}, ...extra });
@@ -94,6 +116,26 @@ test("merges the exact tested commit", async () => {
   const f = fake({ prs: [pull(1)], checks: { s1: [ok("verify")] } });
   await f.go();
   assert.deepEqual(f.calls.find(([m]) => m === "PUT"), ["PUT", "/pulls/1/merge", { merge_method: "squash", sha: "s1" }]);
+});
+test("reports only tests that passed on this commit, then merges", async () => {
+  const statuses = [];
+  const prs = [pull(1, "blocked")];
+  const f = fake({ prs, statuses, checks: { s1: [ok("verify"), ok("msi", "skipped"), ok("extra")] }, runs: { s1: [{ name: "verify", event: "workflow_dispatch", status: "completed" }] } });
+  await f.go({ required: ["verify", "msi"], maxMinutes: 3, sleep: async (ms) => { if (ms > 60000) prs[0].mergeable_state = "clean"; } });
+  assert.deepEqual(f.writes(), ["POST /statuses/s1", "PUT /pulls/1/merge"]);
+  assert.equal(f.calls.find(([, p]) => p === "/statuses/s1")[2].context, "verify");
+});
+test("a failed commit status is an alert and is never overwritten", async () => {
+  const f = fake({ prs: [pull(1, "blocked")], checks: { s1: [ok("verify")] }, statuses: [{ context: "verify", state: "failure" }, { context: "verify", state: "success" }], runs: { s1: [{ name: "verify", event: "workflow_dispatch", status: "completed" }] } });
+  await f.go();
+  assert.ok(f.writes().includes("POST /issues"));
+  assert.ok(!f.writes().some((w) => /statuses|merge/.test(w)));
+});
+test("a merge that stays blocked becomes an alert", async () => {
+  const f = fake({ prs: [pull(1, "blocked")], checks: { s1: [ok("verify")] }, statuses: [{ context: "verify", state: "success" }], runs: { s1: [{ name: "verify", event: "workflow_dispatch", status: "completed" }] } });
+  await f.go();
+  assert.ok(f.writes().includes("POST /issues"));
+  assert.ok(!f.writes().some((w) => w.includes("/merge")));
 });
 test("ignores people, forks, drafts and other branches", async () => {
   const f = fake({ prs: [
