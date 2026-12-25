@@ -1,0 +1,15 @@
+name: Update keeper tests
+on:
+  pull_request:
+    paths: ['update-keeper/**', '.github/workflows/update-keeper*.yml', '!**/*.md']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node --test update-keeper/keeper.test.mjs

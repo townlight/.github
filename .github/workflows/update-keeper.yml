@@ -1,0 +1,49 @@
+name: Update keeper (shared)
+
+# Called by every Townlight repository. It runs no code from a pull request:
+# it checks out only this repository and talks to the GitHub API.
+on:
+  workflow_call:
+    inputs:
+      required:
+        description: Check names that must have run, comma separated
+        required: true
+        type: string
+      dispatch:
+        description: Workflow files that provide those checks, comma separated
+        required: true
+        type: string
+      dry_run:
+        description: Only print what would happen
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  keep:
+    name: Merge green updates, report failed ones
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      issues: write
+      pull-requests: write
+    concurrency:
+      group: update-keeper-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: townlight/.github
+          ref: main
+          persist-credentials: false
+      - run: node update-keeper/keeper.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_USER: scottconverse
+          REQUIRED: ${{ inputs.required }}
+          DISPATCH: ${{ inputs.dispatch }}
+          DRY_RUN: ${{ inputs.dry_run }}
