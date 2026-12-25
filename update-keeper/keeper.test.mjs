@@ -79,6 +79,11 @@ test("a commit that a person amended counts as changed by hand", () => {
   assert.equal(madeBy({ ...untouched("dependabot[bot]"), commit: { verification: { verified: false } } }), "changed by hand");
   assert.equal(act({ commitAuthors: ["changed by hand"] }), "person");
 });
+test("an old branch is updated before its missing tests start", () => {
+  assert.equal(act({ checks: [], behind: true }), "update");
+  assert.equal(act({ checks: [ok("verify", "failure")], behind: true }), "alert");
+  assert.equal(act({ checks: [], behind: true, dispatched: true }), "update");
+});
 test("behind, conflict and stuck", () => {
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "behind" } }), "update");
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "dirty" } }), "wait");
