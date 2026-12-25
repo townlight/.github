@@ -42,13 +42,29 @@ test("leaves a pull request alone after a person changed it", () => {
   assert.equal(act({ commitAuthors: ["dependabot[bot]", "someone"] }), "person");
   assert.equal(act({ commitAuthors: ["dependabot[bot]", "github-actions[bot]"] }), "merge");
 });
+test("a cancelled extra test blocks the merge", () => {
+  assert.equal(act({ checks: [ok("verify"), ok("windows", "cancelled")] }), "test");
+  assert.equal(act({ checks: [ok("verify"), ok("windows", "cancelled")], dispatched: true }), "alert");
+  assert.equal(act({ checks: [ok("verify"), ok("windows", "action_required"), ok("windows")] }), "merge");
+});
+test("waits for a workflow run whose job has no check yet, but not for ever", () => {
+  assert.equal(act({ runs: [{ name: "verify", status: "in_progress", run_started_at: "2026-01-01T23:50:00Z" }] }), "wait");
+  assert.equal(act({ runs: [{ name: "verify", status: "queued", created_at: "2026-01-01T10:00:00Z" }] }), "alert");
+  assert.equal(act({ runs: [{ name: "verify", status: "waiting" }, { name: "x", status: "completed" }] }), "merge");
+});
+test("a conflict after our own update is reported at once", () => {
+  assert.equal(act({ pr: { ...base.pr, mergeable_state: "dirty" }, commitAuthors: ["dependabot[bot]", "github-actions[bot]"] }), "alert");
+});
+test("updates an old branch also where GitHub does not ask for it", () => {
+  assert.equal(act({ behind: true }), "update");
+});
 test("behind, conflict and stuck", () => {
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "behind" } }), "update");
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "dirty" } }), "wait");
   assert.equal(act({ pr: { mergeable_state: "dirty", updated_at: "2025-12-30T00:00:00Z" } }), "alert");
 });
 
-function fake({ prs, checks = {}, issues = [], fail = {} }) {
+function fake({ prs, checks = {}, issues = [], fail = {}, runs = {} }) {
   const calls = [];
   const call = async (method, path, body) => {
     calls.push([method, path, body]);
@@ -64,9 +80,9 @@ function fake({ prs, checks = {}, issues = [], fail = {} }) {
     if (path.startsWith("/issues?")) return issues;
     if (path.includes("/check-runs")) return pick({ check_runs: checks[path.split("/")[2]] ?? [] });
     if (path.endsWith("/commits")) return [{ author: { login: "dependabot[bot]" } }];
-    return pick({ workflow_runs: [] });
+    return pick({ workflow_runs: runs[/head_sha=(\w+)/.exec(path)?.[1]] ?? [] });
   };
-  const go = (extra) => run({ api: { call, all }, repo: "o/r", owner: "boss", required: ["verify"], dispatch: ["verify.yml"], runUrl: "u", log: () => {}, sleep: async () => {}, ...extra });
+  const go = (extra) => run({ maxMinutes: 0, api: { call, all }, repo: "o/r", owner: "boss", required: ["verify"], dispatch: ["verify.yml"], runUrl: "u", log: () => {}, sleep: async () => {}, ...extra });
   return { calls, go, writes: () => calls.filter(([m]) => m !== "GET").map(([m, p]) => `${m} ${p}`) };
 }
 const pull = (number, state = "clean", extra = {}) => ({
@@ -118,4 +134,31 @@ test("one broken pull request does not stop the next one", async () => {
   const f = fake({ prs: [pull(1), pull(2)], checks: { s1: [ok("verify")], s2: [ok("verify")] }, fail: { "GET /pulls/1": 500 } });
   await assert.rejects(f.go(), /#1/);
   assert.ok(f.writes().includes("PUT /pulls/2/merge"));
+});
+test("a refused update does not block the next branch", async () => {
+  const f = fake({ prs: [pull(1, "behind"), pull(2, "behind")], checks: { s1: [ok("verify")], s2: [ok("verify")] }, fail: { "PUT /pulls/1/update-branch": 422 } });
+  await f.go();
+  assert.ok(f.writes().includes("POST /issues"));
+  assert.ok(f.writes().includes("PUT /pulls/2/update-branch"));
+});
+test("a test that cannot start is reported", async () => {
+  const f = fake({ prs: [pull(1)], fail: { "POST /actions/workflows/verify.yml/dispatches": 422 } });
+  await f.go();
+  assert.ok(f.writes().includes("POST /issues"));
+});
+test("stays after an update, then merges when its tests are green", async () => {
+  const checks = { s1: [ok("verify")] };
+  const runs = {};
+  const prs = [pull(1, "behind")];
+  const f = fake({ prs, checks, runs });
+  let naps = 0;
+  await f.go({ maxMinutes: 30, sleep: async (ms) => {
+    if (ms < 60000) return;
+    naps += 1;
+    runs.new = [{ name: "verify", event: "workflow_dispatch", status: naps === 1 ? "in_progress" : "completed" }];
+    if (naps === 2) { checks.new = [ok("verify")]; prs[0].mergeable_state = "clean"; }
+  } });
+  assert.equal(naps, 2);
+  assert.deepEqual(f.writes(), ["PUT /pulls/1/update-branch", "POST /actions/workflows/verify.yml/dispatches", "PUT /pulls/1/merge"]);
+  assert.equal(f.calls.find(([, p]) => p === "/pulls/1/merge")[2].sha, "new");
 });

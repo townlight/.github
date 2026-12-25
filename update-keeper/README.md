@@ -9,15 +9,16 @@ Dependabot opens a pull request when a tool or library that we use has a new ver
 | A required test did not run | Starts the tests one time. If that does not help, opens an issue |
 | The branch is older than `main` | Brings one branch up to date and starts its tests |
 | A person added a commit | Does nothing. That person merges it |
-| It cannot be merged for more than a day | Opens an issue |
+| It has a conflict that nothing repairs, or a test hangs | Opens an issue |
+| GitHub refuses the merge | Opens an issue |
 
 The issue closes by itself when the pull request is merged or closed.
 
-It runs after each test run on a Dependabot branch, and every six hours in case one was missed. It never runs code from a pull request.
+It runs after each test run on a Dependabot branch, and every six hours in case one was missed. When it starts tests itself, it stays until they end. It never runs code from a pull request.
 
 ## Use it in a repository
 
-Add `.github/workflows/update-keeper.yml`. `workflows` lists the test workflows by name. `required` lists the checks that must have run. `dispatch` lists the workflow files that make those checks; each one needs a `workflow_dispatch` trigger.
+Add `.github/workflows/update-keeper.yml`. `workflows` lists the test workflows by name. `required` lists the checks that must have run. `dispatch` lists every workflow file that tests a pull request, because after a branch update only these run again; each one needs a `workflow_dispatch` trigger. List every check that they make in `required`.
 
 ```yaml
 name: Update keeper
@@ -25,6 +26,7 @@ on:
   workflow_run:
     workflows: [verify, CodeQL, Windows component contracts]
     types: [completed]
+    branches: ['dependabot/**']
   schedule:
     - cron: '23 */6 * * *'
   workflow_dispatch:
@@ -36,7 +38,6 @@ on:
 permissions: {}
 jobs:
   keep:
-    if: github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     permissions:
       actions: write
       checks: read
@@ -45,8 +46,8 @@ jobs:
       pull-requests: write
     uses: townlight/.github/.github/workflows/update-keeper.yml@main
     with:
-      required: verify
-      dispatch: verify.yml
+      required: verify, analyze, windows-contracts
+      dispatch: verify.yml, codeql.yml, windows-contracts.yml
       dry_run: ${{ inputs.dry_run || false }}
 ```
 

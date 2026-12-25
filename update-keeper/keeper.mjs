@@ -7,27 +7,43 @@ const BOTS = new Set(["dependabot[bot]", "github-actions[bot]"]);
 export const LABEL = "update-alert";
 const DAY = 24 * 60 * 60 * 1000;
 
+const NOT_RUN = new Set(["cancelled", "stale", "action_required"]);
+const RUN_LIMIT = DAY / 4;
+
 /**
  * Decide what to do with one pull request. Pure: no network.
+ * runs = workflow runs for the same commit: a job that has not started yet has no check.
  * action: wait | person | alert | test | update | merge
  */
-export function decide({ pr, checks, commitAuthors, required, dispatched, now = Date.now() }) {
-  const live = checks.filter((c) => c.conclusion !== "cancelled" && c.conclusion !== "stale");
-  const failed = live.filter((c) => c.status === "completed" && !GOOD.has(c.conclusion));
+export function decide({ pr, checks, runs = [], commitAuthors, required, dispatched, behind = false, now = Date.now() }) {
+  const done = checks.filter((c) => c.status === "completed");
+  const live = done.filter((c) => !NOT_RUN.has(c.conclusion));
+  const failed = live.filter((c) => !GOOD.has(c.conclusion));
   if (failed.length) {
     return { action: "alert", reason: "failed", names: [...new Set(failed.map((c) => c.name))].sort() };
   }
-  if (live.some((c) => c.status !== "completed")) return { action: "wait", reason: "tests are running" };
+  // "waiting" = GitHub wants an approval for a run that this program does not need.
+  const running = [...checks, ...runs].filter((c) => !["completed", "waiting"].includes(c.status));
+  if (running.length) {
+    const old = running.filter((c) => now - Date.parse(c.started_at ?? c.run_started_at ?? c.created_at ?? new Date(now).toISOString()) > RUN_LIMIT);
+    if (old.length) return { action: "alert", reason: "hanging", names: [...new Set(old.map((c) => c.name))].sort() };
+    return { action: "wait", reason: "tests are running" };
+  }
   if (commitAuthors.some((a) => !BOTS.has(a))) {
     return { action: "person", reason: "a person added a commit, so a person merges it" };
   }
-  const missing = required.filter((name) => !live.some((c) => c.name === name));
+  // Every check that was cancelled must have another, finished copy.
+  const wanted = new Set([...required, ...done.filter((c) => NOT_RUN.has(c.conclusion)).map((c) => c.name)]);
+  const missing = [...wanted].filter((name) => !live.some((c) => c.name === name)).sort();
   const tested = live.some((c) => required.includes(c.name) && c.conclusion === "success");
   if (missing.length || !tested) {
     if (!dispatched) return { action: "test", reason: "a required test did not run" };
     return { action: "alert", reason: "untested", names: missing.length ? missing : required };
   }
-  if (pr.mergeable_state === "behind") return { action: "update", reason: "the branch is behind" };
+  if (pr.mergeable_state === "dirty" && commitAuthors.includes("github-actions[bot]")) {
+    return { action: "alert", reason: "conflict", names: [pr.head?.ref ?? "conflict"] };
+  }
+  if (pr.mergeable_state === "behind" || (behind && pr.mergeable_state !== "dirty")) return { action: "update", reason: "the branch is behind" };
   if (["clean", "unstable", "has_hooks"].includes(pr.mergeable_state)) return { action: "merge", reason: "all tests are green" };
   // Dependabot repairs conflicts itself. Tell the owner only if it did not within a day.
   if (now - Date.parse(pr.updated_at) > DAY) return { action: "alert", reason: "stuck", names: [pr.mergeable_state] };
@@ -37,7 +53,9 @@ export function decide({ pr, checks, commitAuthors, required, dispatched, now = 
 const EXPLAIN = {
   failed: "A test failed. The update was NOT merged.",
   untested: "A required test did not run. The update was NOT merged.",
-  stuck: "The update cannot be merged, and Dependabot did not repair it within a day.",
+  hanging: "A test has been running for more than 6 hours. The update was NOT merged.",
+  conflict: "The update conflicts with the main branch. Write this comment on the pull request: @dependabot recreate",
+  stuck: "The update cannot be merged, and nothing repaired it within a day.",
   refused: "All tests are green, but GitHub refused the merge or the branch update.",
 };
 
@@ -91,7 +109,22 @@ function client(token, repo) {
   return { call, all };
 }
 
-export async function run({ api, repo, owner, required, dispatch, runUrl, dryRun = false, log = console.log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * GitHub may send no event when tests end that this program started itself.
+ * So after it starts tests it stays and looks again until they end.
+ */
+export async function run({ maxMinutes = 110, ...options }) {
+  const sleep = options.sleep ?? pause;
+  for (let minutes = 0; ; minutes += 3) {
+    const { testing } = await pass({ ...options, sleep });
+    if (!testing || options.dryRun || minutes >= maxMinutes) return;
+    await sleep(3 * 60 * 1000);
+  }
+}
+
+async function pass({ api, repo, owner, required, dispatch, runUrl, dryRun = false, log = console.log, sleep }) {
   const { call, all } = api;
   const base = (await call("GET", "")).default_branch;
   const isUpdate = (p) => p.user.login === "dependabot[bot]" && p.head.repo?.full_name === repo && p.base.ref === base && !p.draft;
@@ -128,6 +161,7 @@ export async function run({ api, repo, owner, required, dispatch, runUrl, dryRun
   }
 
   let updated = false;
+  let testing = false;
   const errors = [];
   for (const { number } of open) {
     try {
@@ -135,27 +169,35 @@ export async function run({ api, repo, owner, required, dispatch, runUrl, dryRun
       const sha = pr.head.sha;
       const checks = await all(`/commits/${sha}/check-runs?filter=latest`, (d) => d.check_runs);
       const commitAuthors = (await all(`/pulls/${number}/commits`)).map((c) => c.author?.login ?? "unknown");
-      const dispatched = (await all(`/actions/runs?head_sha=${sha}&event=workflow_dispatch`, (d) => d.workflow_runs)).length > 0;
-      const d = decide({ pr, checks, commitAuthors, required, dispatched });
+      const runs = await all(`/actions/runs?head_sha=${sha}`, (d) => d.workflow_runs);
+      const dispatched = runs.some((r) => r.event === "workflow_dispatch");
+      // A repository without strict protection never reports "behind", so compare the branches.
+      const behind = (await call("GET", `/compare/${base}...${sha}?per_page=1`)).behind_by > 0;
+      const d = decide({ pr, checks, runs, commitAuthors, required, dispatched, behind });
       log(`#${number} ${sha.slice(0, 7)}: ${d.action} (${d.reason}${d.names ? `: ${d.names.join(", ")}` : ""})`);
       if (d.action === "alert") await alert(pr, d.reason, d.names);
       if (dryRun) continue;
-      if (d.action === "test") await test(pr.head.ref);
-      if (d.action === "merge" || (d.action === "update" && !updated)) {
+      if (d.action === "wait" && dispatched) testing = true;
+      if (d.action === "test" || d.action === "merge" || (d.action === "update" && !updated)) {
         try {
-          if (d.action === "merge") {
+          if (d.action === "test") {
+            await test(pr.head.ref);
+            testing = true;
+          } else if (d.action === "merge") {
             await call("PUT", `/pulls/${number}/merge`, { merge_method: "squash", sha });
           } else {
             // One at a time: each merge makes the other branches old again.
-            updated = true;
             await call("PUT", `/pulls/${number}/update-branch`, { expected_head_sha: sha });
+            updated = true;
             for (let i = 0; i < 20 && (await call("GET", `/pulls/${number}`)).head.sha === sha; i += 1) await sleep(3000);
-            // GitHub starts no tests for a push made with this token, so start them here.
+            // GitHub starts no usable tests for a push made with this token, so start them here.
             await test(pr.head.ref);
+            testing = true;
           }
         } catch (error) {
-          if (error.status === 409) log(`#${number}: changed meanwhile; the next run looks again`);
-          else if ([403, 405, 422].includes(error.status)) await alert(pr, "refused", [error.message]);
+          const changed = error.status === 409 || (error.status === 422 && (await call("GET", `/pulls/${number}`)).head.sha !== sha);
+          if (changed) log(`#${number}: changed meanwhile; the next run looks again`);
+          else if ([403, 404, 405, 422].includes(error.status)) await alert(pr, "refused", [error.message]);
           else throw error;
         }
       }
@@ -173,6 +215,7 @@ export async function run({ api, repo, owner, required, dispatch, runUrl, dryRun
     await call("PATCH", `/issues/${issue.number}`, { state: "closed" });
   }
   if (errors.length) throw new Error(errors.join("\n"));
+  return { testing };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
