@@ -58,13 +58,21 @@ test("a conflict after our own update is reported at once", () => {
 test("updates an old branch also where GitHub does not ask for it", () => {
   assert.equal(act({ behind: true }), "update");
 });
+test("reports its own green tests one time, then alerts", () => {
+  const blocked = { pr: { ...base.pr, mergeable_state: "blocked" } };
+  assert.equal(act(blocked), "wait");
+  assert.equal(act({ ...blocked, dispatched: true }), "report");
+  assert.equal(act({ ...blocked, dispatched: true, reported: true }), "alert");
+  assert.equal(act({ ...blocked, dispatched: true, checks: [ok("verify", "failure")] }), "alert");
+  assert.equal(act({ ...blocked, dispatched: true, commitAuthors: ["someone"] }), "person");
+});
 test("behind, conflict and stuck", () => {
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "behind" } }), "update");
   assert.equal(act({ pr: { ...base.pr, mergeable_state: "dirty" } }), "wait");
   assert.equal(act({ pr: { mergeable_state: "dirty", updated_at: "2025-12-30T00:00:00Z" } }), "alert");
 });
 
-function fake({ prs, checks = {}, issues = [], fail = {}, runs = {} }) {
+function fake({ prs, checks = {}, issues = [], fail = {}, runs = {}, statuses = [] }) {
   const calls = [];
   const call = async (method, path, body) => {
     calls.push([method, path, body]);
@@ -79,6 +87,7 @@ function fake({ prs, checks = {}, issues = [], fail = {}, runs = {} }) {
     if (path.startsWith("/pulls?")) return structuredClone(prs.filter((p) => p.state === "open"));
     if (path.startsWith("/issues?")) return issues;
     if (path.includes("/check-runs")) return pick({ check_runs: checks[path.split("/")[2]] ?? [] });
+    if (path.endsWith("/statuses")) return statuses;
     if (path.endsWith("/commits")) return [{ author: { login: "dependabot[bot]" } }];
     return pick({ workflow_runs: runs[/head_sha=(\w+)/.exec(path)?.[1]] ?? [] });
   };
@@ -94,6 +103,20 @@ test("merges the exact tested commit", async () => {
   const f = fake({ prs: [pull(1)], checks: { s1: [ok("verify")] } });
   await f.go();
   assert.deepEqual(f.calls.find(([m]) => m === "PUT"), ["PUT", "/pulls/1/merge", { merge_method: "squash", sha: "s1" }]);
+});
+test("reports only tests that passed on this commit, then merges", async () => {
+  const statuses = [];
+  const prs = [pull(1, "blocked")];
+  const f = fake({ prs, statuses, checks: { s1: [ok("verify"), ok("msi", "skipped"), ok("extra")] }, runs: { s1: [{ name: "verify", event: "workflow_dispatch", status: "completed" }] } });
+  await f.go({ required: ["verify", "msi"], maxMinutes: 3, sleep: async (ms) => { if (ms > 60000) prs[0].mergeable_state = "clean"; } });
+  assert.deepEqual(f.writes(), ["POST /statuses/s1", "PUT /pulls/1/merge"]);
+  assert.equal(f.calls.find(([, p]) => p === "/statuses/s1")[2].context, "verify");
+});
+test("a merge that stays blocked becomes an alert", async () => {
+  const f = fake({ prs: [pull(1, "blocked")], checks: { s1: [ok("verify")] }, statuses: [{ context: "verify", state: "success" }], runs: { s1: [{ name: "verify", event: "workflow_dispatch", status: "completed" }] } });
+  await f.go();
+  assert.ok(f.writes().includes("POST /issues"));
+  assert.ok(!f.writes().some((w) => w.includes("/merge")));
 });
 test("ignores people, forks, drafts and other branches", async () => {
   const f = fake({ prs: [

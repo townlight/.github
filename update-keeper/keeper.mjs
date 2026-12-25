@@ -13,9 +13,10 @@ const RUN_LIMIT = DAY / 4;
 /**
  * Decide what to do with one pull request. Pure: no network.
  * runs = workflow runs for the same commit: a job that has not started yet has no check.
- * action: wait | person | alert | test | update | merge
+ * reported = this program already told GitHub that these tests passed.
+ * action: wait | person | alert | test | update | report | merge
  */
-export function decide({ pr, checks, runs = [], commitAuthors, required, dispatched, behind = false, now = Date.now() }) {
+export function decide({ pr, checks, runs = [], commitAuthors, required, dispatched, reported = false, behind = false, now = Date.now() }) {
   const done = checks.filter((c) => c.status === "completed");
   const live = done.filter((c) => !NOT_RUN.has(c.conclusion));
   const failed = live.filter((c) => !GOOD.has(c.conclusion));
@@ -45,6 +46,11 @@ export function decide({ pr, checks, runs = [], commitAuthors, required, dispatc
   }
   if (pr.mergeable_state === "behind" || (behind && pr.mergeable_state !== "dirty")) return { action: "update", reason: "the branch is behind" };
   if (["clean", "unstable", "has_hooks"].includes(pr.mergeable_state)) return { action: "merge", reason: "all tests are green" };
+  // GitHub does not count tests that this program started. So it reports the ones that passed.
+  if (pr.mergeable_state === "blocked" && dispatched) {
+    if (!reported) return { action: "report", reason: "GitHub does not count the tests yet" };
+    return { action: "alert", reason: "blocked", names: required };
+  }
   // Dependabot repairs conflicts itself. Tell the owner only if it did not within a day.
   if (now - Date.parse(pr.updated_at) > DAY) return { action: "alert", reason: "stuck", names: [pr.mergeable_state] };
   return { action: "wait", reason: `GitHub reports "${pr.mergeable_state}"` };
@@ -56,6 +62,7 @@ const EXPLAIN = {
   hanging: "A test has been running for more than 6 hours. The update was NOT merged.",
   conflict: "The update conflicts with the main branch. Write this comment on the pull request: @dependabot recreate",
   stuck: "The update cannot be merged, and nothing repaired it within a day.",
+  blocked: "All tests are green, but GitHub still blocks the merge.",
   refused: "All tests are green, but GitHub refused the merge or the branch update.",
 };
 
@@ -159,6 +166,8 @@ async function pass({ api, repo, owner, required, dispatch, runUrl, dryRun = fal
   async function test(ref) {
     for (const file of dispatch) await call("POST", `/actions/workflows/${file}/dispatches`, { ref });
   }
+  // Only tests that really ran and passed on this exact commit. A skipped one is not reported.
+  const passed = (checks) => required.filter((name) => checks.some((c) => c.name === name && c.conclusion === "success"));
 
   let updated = false;
   let testing = false;
@@ -171,17 +180,25 @@ async function pass({ api, repo, owner, required, dispatch, runUrl, dryRun = fal
       const commitAuthors = (await all(`/pulls/${number}/commits`)).map((c) => c.author?.login ?? "unknown");
       const runs = await all(`/actions/runs?head_sha=${sha}`, (d) => d.workflow_runs);
       const dispatched = runs.some((r) => r.event === "workflow_dispatch");
+      const statuses = dispatched ? await all(`/commits/${sha}/statuses`) : [];
+      const reported = passed(checks).every((name) => statuses.some((s) => s.context === name && s.state === "success"));
       // A repository without strict protection never reports "behind", so compare the branches.
       const behind = (await call("GET", `/compare/${base}...${sha}?per_page=1`)).behind_by > 0;
-      const d = decide({ pr, checks, runs, commitAuthors, required, dispatched, behind });
+      const d = decide({ pr, checks, runs, commitAuthors, required, dispatched, reported, behind });
       log(`#${number} ${sha.slice(0, 7)}: ${d.action} (${d.reason}${d.names ? `: ${d.names.join(", ")}` : ""})`);
       if (d.action === "alert") await alert(pr, d.reason, d.names);
       if (dryRun) continue;
       if (d.action === "wait" && dispatched) testing = true;
-      if (d.action === "test" || d.action === "merge" || (d.action === "update" && !updated)) {
+      if (["test", "merge", "report"].includes(d.action) || (d.action === "update" && !updated)) {
         try {
           if (d.action === "test") {
             await test(pr.head.ref);
+            testing = true;
+          } else if (d.action === "report") {
+            for (const name of passed(checks)) {
+              const { html_url: url } = checks.find((c) => c.name === name && c.conclusion === "success");
+              await call("POST", `/statuses/${sha}`, { state: "success", context: name, target_url: url, description: "Passed on this commit (started by the update keeper)" });
+            }
             testing = true;
           } else if (d.action === "merge") {
             await call("PUT", `/pulls/${number}/merge`, { merge_method: "squash", sha });
