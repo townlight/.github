@@ -8,7 +8,7 @@ Dependabot opens a pull request when a tool or library that we use has a new ver
 | A test failed | Does not merge. Opens an issue with the label `update-alert`, assigned to the owner |
 | A required test did not run | Starts the tests one time. If that does not help, opens an issue |
 | The branch is older than `main` | Brings one branch up to date and starts its tests |
-| A person added a commit | Does nothing. That person merges it |
+| A person added or changed a commit | Does nothing. That person merges it |
 | It has a conflict that nothing repairs, or a test hangs | Opens an issue |
 | Its own tests are green, but GitHub does not count them | Reports each test that passed on this commit as a commit status. If the merge stays blocked, opens an issue |
 | GitHub refuses the merge | Opens an issue |

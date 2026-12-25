@@ -5,21 +5,32 @@ import { pathToFileURL } from "node:url";
 const GOOD = new Set(["success", "skipped", "neutral"]);
 const BOTS = new Set(["dependabot[bot]", "github-actions[bot]"]);
 export const LABEL = "update-alert";
+// GitHub Actions. A check with the same name from another app does not count as our test.
+const ACTIONS_APP = 15368;
 const DAY = 24 * 60 * 60 * 1000;
 
 const NOT_RUN = new Set(["cancelled", "stale", "action_required"]);
 const RUN_LIMIT = DAY / 4;
 
+const ours = (c) => c.app?.id === ACTIONS_APP;
+
+/** Who made a commit. Only GitHub itself signs an untouched commit, so an amended one counts as a person. */
+export function madeBy(c) {
+  const untouched = c.committer?.login === "web-flow" && c.commit?.verification?.verified === true;
+  return untouched ? (c.author?.login ?? "unknown") : "changed by hand";
+}
+
 /**
  * Decide what to do with one pull request. Pure: no network.
  * runs = workflow runs for the same commit: a job that has not started yet has no check.
+ * denied = names of commit statuses that say "failure".
  * reported = this program already told GitHub that these tests passed.
  * action: wait | person | alert | test | update | report | merge
  */
-export function decide({ pr, checks, runs = [], commitAuthors, required, dispatched, reported = false, behind = false, now = Date.now() }) {
+export function decide({ pr, checks, runs = [], commitAuthors, required, dispatched, reported = false, denied = [], behind = false, now = Date.now() }) {
   const done = checks.filter((c) => c.status === "completed");
   const live = done.filter((c) => !NOT_RUN.has(c.conclusion));
-  const failed = live.filter((c) => !GOOD.has(c.conclusion));
+  const failed = [...live.filter((c) => !GOOD.has(c.conclusion)), ...denied.map((name) => ({ name }))];
   if (failed.length) {
     return { action: "alert", reason: "failed", names: [...new Set(failed.map((c) => c.name))].sort() };
   }
@@ -35,8 +46,8 @@ export function decide({ pr, checks, runs = [], commitAuthors, required, dispatc
   }
   // Every check that was cancelled must have another, finished copy.
   const wanted = new Set([...required, ...done.filter((c) => NOT_RUN.has(c.conclusion)).map((c) => c.name)]);
-  const missing = [...wanted].filter((name) => !live.some((c) => c.name === name)).sort();
-  const tested = live.some((c) => required.includes(c.name) && c.conclusion === "success");
+  const missing = [...wanted].filter((name) => !live.some((c) => c.name === name && (ours(c) || !required.includes(name)))).sort();
+  const tested = live.some((c) => ours(c) && required.includes(c.name) && c.conclusion === "success");
   if (missing.length || !tested) {
     if (!dispatched) return { action: "test", reason: "a required test did not run" };
     return { action: "alert", reason: "untested", names: missing.length ? missing : required };
@@ -167,7 +178,7 @@ async function pass({ api, repo, owner, required, dispatch, runUrl, dryRun = fal
     for (const file of dispatch) await call("POST", `/actions/workflows/${file}/dispatches`, { ref });
   }
   // Only tests that really ran and passed on this exact commit. A skipped one is not reported.
-  const passed = (checks) => required.filter((name) => checks.some((c) => c.name === name && c.conclusion === "success"));
+  const passed = (checks) => required.filter((name) => checks.some((c) => ours(c) && c.name === name && c.conclusion === "success"));
 
   let updated = false;
   let testing = false;
@@ -177,14 +188,16 @@ async function pass({ api, repo, owner, required, dispatch, runUrl, dryRun = fal
       const pr = await detail(number);
       const sha = pr.head.sha;
       const checks = await all(`/commits/${sha}/check-runs?filter=latest`, (d) => d.check_runs);
-      const commitAuthors = (await all(`/pulls/${number}/commits`)).map((c) => c.author?.login ?? "unknown");
+      const commitAuthors = (await all(`/pulls/${number}/commits`)).map(madeBy);
       const runs = await all(`/actions/runs?head_sha=${sha}`, (d) => d.workflow_runs);
       const dispatched = runs.some((r) => r.event === "workflow_dispatch");
-      const statuses = dispatched ? await all(`/commits/${sha}/statuses`) : [];
+      // Newest first, so the first one of each name is the one that counts.
+      const statuses = (await all(`/commits/${sha}/statuses`)).filter((s, i, list) => list.findIndex((o) => o.context === s.context) === i);
+      const denied = statuses.filter((s) => ["failure", "error"].includes(s.state)).map((s) => s.context);
       const reported = passed(checks).every((name) => statuses.some((s) => s.context === name && s.state === "success"));
       // A repository without strict protection never reports "behind", so compare the branches.
       const behind = (await call("GET", `/compare/${base}...${sha}?per_page=1`)).behind_by > 0;
-      const d = decide({ pr, checks, runs, commitAuthors, required, dispatched, reported, behind });
+      const d = decide({ pr, checks, runs, commitAuthors, required, dispatched, reported, denied, behind });
       log(`#${number} ${sha.slice(0, 7)}: ${d.action} (${d.reason}${d.names ? `: ${d.names.join(", ")}` : ""})`);
       if (d.action === "alert") await alert(pr, d.reason, d.names);
       if (dryRun) continue;
@@ -196,7 +209,7 @@ async function pass({ api, repo, owner, required, dispatch, runUrl, dryRun = fal
             testing = true;
           } else if (d.action === "report") {
             for (const name of passed(checks)) {
-              const { html_url: url } = checks.find((c) => c.name === name && c.conclusion === "success");
+              const { html_url: url } = checks.find((c) => ours(c) && c.name === name && c.conclusion === "success");
               await call("POST", `/statuses/${sha}`, { state: "success", context: name, target_url: url, description: "Passed on this commit (started by the update keeper)" });
             }
             testing = true;
