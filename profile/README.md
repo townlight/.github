@@ -49,6 +49,8 @@ Fresh install: download and run the signed MSI, then complete first-run setup. C
 
 CivicCast is a separate product.
 
+[QuorumRelay](https://github.com/townlight/quorumrelay) is a preview connector engine that helps developers retrieve public records from systems towns already use, with the source attached.
+
 ## Parked
 
 [Courts](https://github.com/townlight/court), [HR](https://github.com/townlight/hr), [Legal](https://github.com/townlight/legal) and [Safety](https://github.com/townlight/safety) are parked. They are not in the installed suite; their source remains available.
