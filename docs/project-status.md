@@ -6,7 +6,7 @@ Townlight for Windows 1.13.0.3 is a feature update. It adds the Request pile and
 
 Townlight Safety 0.1.1 (`civicsafety`) is included in Windows 1.13.0.3 only as an unpublished `inspections-preview` candidate (not in 1.13.0.2). It stores approved public information, non-sensitive training records, and reviewed aggregate statistics, excludes criminal-justice information, and is not police records. It has no standalone release, and Safety backup and restore proof on the installed product is pending.
 
-Townlight for Windows 1.13.0.3 was tested on the exact signed installer: a fresh installation and an upgrade from 1.13.0.2 passed in strict mode, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data. Back up and verify city data before an upgrade. Acceptance records scope and limits.
+Townlight for Windows 1.13.0.3 was tested on the exact signed installer: a fresh installation (second attempt) and an upgrade from 1.13.0.2 passed in strict mode, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data. Back up and verify city data before an upgrade. Acceptance records scope and limits.
 
 Shared host/workstation configuration and separate portal configuration remain explicit, using existing staff roles. Configure the city portal and SMTP separately. Bundled Station can provision during first-run; a physical camera needs the user Windows device access session. Station needs a fast PC: it records 1080p at 30 frames per second on the processor only (no graphics-card encoder). Make a test recording of a few minutes before relying on it.
 

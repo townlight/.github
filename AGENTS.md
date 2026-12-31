@@ -7,7 +7,7 @@ This repository owns Townlight's GitHub organization profile, shared update keep
 - Keep product claims, versions, release links, and status statements aligned with `townlight/townlight` (`config/suite-state.json`, `docs/current-versions.md`, and the current release evidence).
 - Do not deploy a Pages site from this repository. The site is served from `townlight/townlight.github.io` at `https://townlight.org/`.
 - Do not edit `LICENSE`, `LICENSE-CODE`, or `LICENSE-DOCS`. Licensing findings are report-only.
-- The shared `update-keeper` workflow is called by every Townlight repository via `townlight/.github/.github/workflows/update-keeper.yml@main`; keep the workflow-call contract and inputs backward compatible.
+- The shared `update-keeper` workflow is called by Townlight repositories that opt in via `townlight/.github/.github/workflows/update-keeper.yml@main`; keep the workflow-call contract and inputs backward compatible.
 - Pin GitHub Actions in workflows to full commit SHAs.
 
 ## Verification

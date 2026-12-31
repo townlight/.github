@@ -11,7 +11,7 @@ Townlight for Windows 1.13.0.3 is the current signed public beta, published 2026
 
 ## Install and upgrade
 
-Fresh install: download and run the signed MSI, then complete first-run setup. Back up and verify city data before an upgrade. Townlight for Windows 1.13.0.3 was tested on the exact signed installer: a fresh installation and an upgrade from 1.13.0.2 passed in strict mode, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data. Close Townlight, run the MSI, and reopen with the same Windows account and Townlight profile. Preserve `%LOCALAPPDATA%\CivicSuite` for compatibility. Configure the city portal and SMTP separately. Station is bundled and provisioned during first-run; a physical camera requires a signed-in Windows session. Station needs a fast PC: it records 1080p at 30 frames per second on the processor only (no graphics-card encoder). Make a test recording of a few minutes before relying on it.
+Fresh install: download and run the signed MSI, then complete first-run setup. Back up and verify city data before an upgrade. Townlight for Windows 1.13.0.3 was tested on the exact signed installer: a fresh installation (second attempt) and an upgrade from 1.13.0.2 passed in strict mode, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data. Close Townlight, run the MSI, and reopen with the same Windows account and Townlight profile. Preserve `%LOCALAPPDATA%\CivicSuite` for compatibility. Configure the city portal and SMTP separately. Station is bundled and provisioned during first-run; a physical camera requires a signed-in Windows session. Station needs a fast PC: it records 1080p at 30 frames per second on the processor only (no graphics-card encoder). Make a test recording of a few minutes before relying on it.
 
 ## Suite
 
@@ -49,7 +49,7 @@ CivicCast remains a separate product.
 
 ## Agent-Ready Standard
 
-Townlight products follow the [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md). Each product publishes an `install-manifest.json`, `docs/AGENT-API.md`, and `docs/llms.txt`, and its service exposes `/robots.txt`, `/llms.txt`, a filtered public OpenAPI document, operator policy/token/audit controls, and human-only gates on staff decisions. See [docs/agent-ready.md](docs/agent-ready.md) for the organization-wide overview and per-product links.
+Townlight products follow the [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md). Windows 1.13.0.3 ships Core 1.3.0.dev4 with Level 1 (install manifest and docs) only; the Level 3 runtime surface is on `main` and is not yet released. Each product publishes an `install-manifest.json`, `docs/AGENT-API.md`, and `docs/llms.txt`, and its service on `main` exposes `/robots.txt`, `/llms.txt`, a filtered public OpenAPI document, operator policy/token/audit controls, and human-only gates on staff decisions. See [docs/agent-ready.md](docs/agent-ready.md) for the organization-wide overview and per-product links.
 
 ## Historical release evidence
 

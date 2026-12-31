@@ -1,6 +1,6 @@
 name: Update keeper (shared)
 
-# Called by every Townlight repository. It runs no code from a pull request:
+# Called by Townlight repositories that opt in. It runs no code from a pull request:
 # it checks out only this repository and talks to the GitHub API.
 on:
   workflow_call:
