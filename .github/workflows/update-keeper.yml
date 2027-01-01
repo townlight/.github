@@ -1,6 +1,6 @@
 name: Update keeper (shared)
 
-# Called by every Townlight repository. It runs no code from a pull request:
+# Called by Townlight repositories that opt in. It runs no code from a pull request:
 # it checks out only this repository and talks to the GitHub API.
 on:
   workflow_call:
@@ -36,7 +36,7 @@ jobs:
       group: update-keeper-${{ github.repository }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: townlight/.github
           ref: main
